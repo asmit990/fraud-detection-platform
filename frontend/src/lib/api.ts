@@ -19,6 +19,36 @@ export interface AnalyticsSummary {
   p99_latency_ms: number;
 }
 
+export interface TrendPoint {
+  date: string;
+  total_count: number;
+  fraud_count: number;
+}
+
+export interface CountryRisk {
+  country: string;
+  name?: string;
+  fraud_count: number;
+}
+
+export const mockTrends: TrendPoint[] = [
+  { date: 'Day 1', total_count: 540, fraud_count: 12 },
+  { date: 'Day 2', total_count: 780, fraud_count: 18 },
+  { date: 'Day 3', total_count: 1020, fraud_count: 25 },
+  { date: 'Day 4', total_count: 600, fraud_count: 14 },
+  { date: 'Day 5', total_count: 1140, fraud_count: 29 },
+  { date: 'Day 6', total_count: 1440, fraud_count: 36 },
+  { date: 'Day 7', total_count: 1260, fraud_count: 22 },
+];
+
+export const mockCountries: CountryRisk[] = [
+  { country: 'RU', name: 'Russia', fraud_count: 142 },
+  { country: 'CN', name: 'China', fraud_count: 98 },
+  { country: 'NG', name: 'Nigeria', fraud_count: 45 },
+  { country: 'IN', name: 'India', fraud_count: 32 },
+  { country: 'US', name: 'United States', fraud_count: 12 },
+];
+
 // Fallback seed data if backend is offline or warming up
 export const mockTransactions: Transaction[] = [
   {
@@ -125,6 +155,32 @@ export async function fetchAnalytics(): Promise<AnalyticsSummary> {
       fraud_rate: 1.27,
       p99_latency_ms: 18,
     };
+  }
+}
+
+export async function fetchTrends(): Promise<TrendPoint[]> {
+  try {
+    const res = await fetch('http://localhost:3003/api/analytics/trends', {
+      headers: getAuthHeaders(),
+    });
+    if (!res.ok) throw new Error('Trends API Offline');
+    const data = await res.json();
+    return data.trends && data.trends.length ? data.trends : mockTrends;
+  } catch {
+    return mockTrends;
+  }
+}
+
+export async function fetchCountries(): Promise<CountryRisk[]> {
+  try {
+    const res = await fetch('http://localhost:3003/api/analytics/countries', {
+      headers: getAuthHeaders(),
+    });
+    if (!res.ok) throw new Error('Countries API Offline');
+    const data = await res.json();
+    return data.countries && data.countries.length ? data.countries : mockCountries;
+  } catch {
+    return mockCountries;
   }
 }
 
