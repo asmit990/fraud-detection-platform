@@ -133,6 +133,13 @@ describe("Deterministic Fraud Rules Suite (8 Rules)", () => {
       expect(score).toBe(35);
     });
 
+    it("should return +35 if IP is dynamically blacklisted in Redis", async () => {
+      (redis.get as jest.Mock).mockResolvedValueOnce("1");
+      const score = await ipReputation("198.51.100.22");
+      expect(redis.get).toHaveBeenCalledWith("blacklist:198.51.100.22");
+      expect(score).toBe(35);
+    });
+
     it("should return +35 if > 10 distinct users share the same IP", async () => {
       (redis.incr as jest.Mock).mockResolvedValueOnce(15);
       const score = await ipReputation("203.0.113.45");
