@@ -113,6 +113,18 @@ describe("Deterministic Fraud Rules Suite (8 Rules)", () => {
       const score = nightActivityRule(dayTx);
       expect(score).toBe(0);
     });
+
+    it("should evaluate hour in user timezone when provided", () => {
+      // 03:00 UTC is 08:30 AM in Asia/Kolkata (not night)
+      const tx = { ...baseTx, timestamp: "2026-09-01T03:00:00Z" };
+      const score = nightActivityRule(tx, "Asia/Kolkata");
+      expect(score).toBe(0);
+
+      // 21:30 UTC is 03:00 AM in Asia/Kolkata (night)
+      const nightKolkataTx = { ...baseTx, timestamp: "2026-09-01T21:30:00Z" };
+      const nightScore = nightActivityRule(nightKolkataTx, "Asia/Kolkata");
+      expect(nightScore).toBe(20);
+    });
   });
 
   describe("Rule 6: ipReputation", () => {
