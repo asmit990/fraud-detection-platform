@@ -35,5 +35,3 @@ export function nightActivityRule(
 
   return hour >= 1 && hour <= 5 ? 20 : 0;
 }
-
-
