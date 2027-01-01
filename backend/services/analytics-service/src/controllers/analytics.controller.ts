@@ -46,17 +46,22 @@ export async function getTrends(req: Request, res: Response): Promise<void> {
   try {
     const trendResult = await pool.query(`
       SELECT
-        DATE(created_at)  AS date,
-        COUNT(*)          AS fraud_count
+        TO_CHAR(created_at, 'YYYY-MM-DD') AS date,
+        COUNT(*)                          AS total_count,
+        COUNT(*) FILTER (WHERE fraud_status IN ('HIGH', 'MEDIUM', 'BLOCKED')) AS fraud_count
       FROM transactions
       WHERE created_at >= NOW() - INTERVAL '7 days'
-        AND fraud_status IN ('HIGH', 'MEDIUM')
-      GROUP BY DATE(created_at)
+      GROUP BY TO_CHAR(created_at, 'YYYY-MM-DD')
       ORDER BY date ASC
     `);
 
-    res.status(200).json({ trends: trendResult.rows });
+    const formatted = trendResult.rows.map((row) => ({
+      date: row.date,
+      total_count: Number(row.total_count) || 0,
+      fraud_count: Number(row.fraud_count) || 0,
+    }));
 
+    res.status(200).json({ trends: formatted });
   } catch (err) {
     console.error("getTrends error:", err);
     res.status(500).json({ message: "Internal server error" });
@@ -70,16 +75,20 @@ export async function getCountries(req: Request, res: Response): Promise<void> {
         country,
         COUNT(*) AS fraud_count
       FROM transactions
-      WHERE fraud_status IN ('HIGH', 'MEDIUM')
+      WHERE fraud_status IN ('HIGH', 'MEDIUM', 'BLOCKED')
       GROUP BY country
       ORDER BY fraud_count DESC
+      LIMIT 10
     `);
 
-    res.status(200).json({ countries: countryResult.rows });
+    const formatted = countryResult.rows.map((row) => ({
+      country: row.country,
+      fraud_count: Number(row.fraud_count) || 0,
+    }));
 
+    res.status(200).json({ countries: formatted });
   } catch (err) {
     console.error("getCountries error:", err);
     res.status(500).json({ message: "Internal server error" });
   }
-
 }

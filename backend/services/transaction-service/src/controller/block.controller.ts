@@ -7,37 +7,35 @@ import pool from "../db"
 export const blockTransaction = async (
     req: Request,
     res: Response
-): Promise<void>  => {
-   
+): Promise<void> => {
 
 
-try {
-  const { id } = req.params
+
+    try {
+        const { id } = req.params
 
 
-  const result = await pool.query(
-    `
+        const result = await pool.query(
+            `
     UPDATE transactions
     SET fraud_status = 'BLOCKED'
     WHERE id = $1
-    AND fraud_status = 'HIGH'
      RETURNING *`,
-     [id]
-  )
+            [id]
+        )
 
 
 
-  if( result.rows.length === 0) {
-    res.status(404).json({
-        error: "Transaction not found or not HIGH risk"
-    })
+        if (result.rows.length === 0) {
+            res.status(404).json({
+                error: "Transaction not found"
+            })
+            return
+        }
+        console.log(`Transaction BLOCKED: ${id}`)
 
-    return 
-       }
-     console.log(`Transcation BLOCKED: ${id}`)
 
-
-          res.json({ 
+        res.json({
             success: true,
             message: 'Transaction blocked!',
             transaction: result.rows[0]
@@ -45,9 +43,9 @@ try {
 
 
     } catch {
-     res.status(500).json({ error: 'Server error' })
+        res.status(500).json({ error: 'Server error' })
 
-   }
+    }
 
 }
 
@@ -65,12 +63,12 @@ export const getBlockedTransactions = async (
              ORDER BY created_at DESC`
         )
 
-        res.json({ 
+        res.json({
             blocked: result.rows,
             count: result.rows.length
         })
 
-    } catch(err) {
+    } catch (err) {
         res.status(500).json({ error: 'Server error' })
     }
 }
