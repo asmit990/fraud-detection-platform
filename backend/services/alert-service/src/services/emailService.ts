@@ -3,9 +3,7 @@ import * as nodemailer from "nodemailer";
 import type { Transporter } from "nodemailer";
 import { Alertmessage } from "../types";
 
-// Support both env naming conventions (EMAIL_USER/EMAIL_PASS and the
-// EMAIL/EMAIL_PASSWORD pair used in the service .env) so a mismatch can't
-// silently disable delivery.
+
 const EMAIL_USER = process.env.EMAIL_USER ?? process.env.EMAIL;
 const EMAIL_PASS = process.env.EMAIL_PASS ?? process.env.EMAIL_PASSWORD;
 const EMAIL_TO = process.env.EMAIL_TO ?? EMAIL_USER;
@@ -16,6 +14,89 @@ const RETRY_BASE_MS = Number(process.env.EMAIL_RETRY_BASE_MS ?? 500);
 
 let transporter: Transporter | null = null;
 
+
+
+const WEBHOOK_TIMEOUT_MS = Number(process.env.WEBHOOK_TIMEOUT_MS ?? 5000);
+
+export type FraudAlert = {
+  rule: string;
+  severity: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+  message: string;
+  count?: number;
+};
+
+function formatNotificationText(alert: FraudAlert | Alertmessage): string {
+  if ("transaction_id" in alert) {
+    return [
+      ` FRAUD ALERT: ${alert.severity ?? "HIGH"}`,
+      `Transaction ID: ${alert.transaction_id}`,
+      `User ID: ${alert.user_id}`,
+      `Amount: ${alert.amount}`,
+      `Country: ${alert.country}`,
+      `Risk Score: ${alert.risk_score}`,
+      `Reasons: ${formatReasons(alert.reasons)}`,
+    ].join("\n");
+  }
+
+  return [
+    `🚨 FRAUD ALERT: ${alert.severity}`,
+    `Rule: ${alert.rule}`,
+    `Message: ${alert.message}`,
+    `Occurrences: ${alert.count ?? 1}`,
+  ].join("\n");
+}
+
+export async function sendFraudNotification(
+  alert: FraudAlert | Alertmessage
+): Promise<void> {
+  const slackUrl = process.env.SLACK_WEBHOOK_URL;
+  const discordUrl = process.env.DISCORD_WEBHOOK_URL;
+
+  if (!slackUrl && !discordUrl) {
+    return;
+  }
+
+  const text = formatNotificationText(alert);
+  const requests: Promise<Response>[] = [];
+
+  if (slackUrl) {
+    requests.push(
+      fetch(slackUrl, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ text }),
+        signal: AbortSignal.timeout(WEBHOOK_TIMEOUT_MS),
+      })
+    );
+  }
+
+  if (discordUrl) {
+    requests.push(
+      fetch(discordUrl, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ content: text }),
+        signal: AbortSignal.timeout(WEBHOOK_TIMEOUT_MS),
+      })
+    );
+  }
+
+  const responses = await Promise.allSettled(requests);
+
+  responses.forEach((result) => {
+    if (result.status === "fulfilled" && !result.value.ok) {
+      console.error("Notification failed:", result.value.status);
+    }
+
+    if (result.status === "rejected") {
+      console.error("Notification error:", result.reason);
+    }
+  });
+}
 function assertConfigured(): void {
   if (!EMAIL_USER || !EMAIL_PASS) {
     throw new Error(
@@ -27,7 +108,6 @@ function assertConfigured(): void {
   }
 }
 
-/** Lazily create a single shared transporter (keeps the module import-safe for tests). */
 export function getTransporter(): Transporter {
   assertConfigured();
   if (!transporter) {
@@ -39,7 +119,7 @@ export function getTransporter(): Transporter {
   return transporter;
 }
 
-/** Verify SMTP credentials/connectivity. Call once on startup to fail fast. */
+
 export async function verifyEmailConnection(): Promise<boolean> {
   try {
     await getTransporter().verify();
@@ -51,7 +131,7 @@ export async function verifyEmailConnection(): Promise<boolean> {
   }
 }
 
-/** Escape user-controlled fields before interpolating into the HTML email body. */
+
 export function escapeHtml(value: unknown): string {
   return String(value ?? "")
     .replace(/&/g, "&amp;")
@@ -107,11 +187,7 @@ export function buildText(alert: Alertmessage): string {
 const sleep = (ms: number) =>
   new Promise((resolve) => setTimeout(resolve, ms));
 
-/**
- * Send a fraud alert email with bounded retries and exponential backoff.
- * Returns true on success, false if all attempts fail. Never throws for a
- * transient send failure so the caller can route to a DLQ instead of crashing.
- */
+
 export async function sendFraudEmail(
   alert: Alertmessage,
   opts: { maxAttempts?: number } = {}

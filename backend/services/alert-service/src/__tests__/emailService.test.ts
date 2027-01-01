@@ -13,6 +13,7 @@ jest.mock("nodemailer", () => ({
 
 import {
   sendFraudEmail,
+  sendFraudNotification,
   verifyEmailConnection,
   buildHtml,
   buildText,
@@ -120,5 +121,49 @@ describe("template builders", () => {
 
   it("subject reflects severity", () => {
     expect(buildSubject(baseAlert)).toContain("HIGH");
+  });
+});
+
+describe("sendFraudNotification", () => {
+  const originalFetch = global.fetch;
+
+  afterEach(() => {
+    global.fetch = originalFetch;
+    delete process.env.SLACK_WEBHOOK_URL;
+    delete process.env.DISCORD_WEBHOOK_URL;
+  });
+
+  it("does nothing when no webhook URLs are configured", async () => {
+    global.fetch = jest.fn();
+    await sendFraudNotification(baseAlert);
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  it("posts formatted alerts to Slack and Discord webhooks", async () => {
+    process.env.SLACK_WEBHOOK_URL = "https://hooks.slack.test/123";
+    process.env.DISCORD_WEBHOOK_URL = "https://discord.test/api/webhooks/456";
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, status: 200 });
+
+    await sendFraudNotification(baseAlert);
+
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+    const slackBody = JSON.parse((global.fetch as jest.Mock).mock.calls[0][1].body);
+    const discordBody = JSON.parse((global.fetch as jest.Mock).mock.calls[1][1].body);
+    expect(slackBody.text).toContain("txn-1");
+    expect(discordBody.content).toContain("geo anomaly");
+  });
+
+  it("supports FraudAlert shape and never throws on webhook failures", async () => {
+    process.env.SLACK_WEBHOOK_URL = "https://hooks.slack.test/123";
+    global.fetch = jest.fn().mockRejectedValueOnce(new Error("network down"));
+
+    await expect(
+      sendFraudNotification({
+        rule: "velocity",
+        severity: "CRITICAL",
+        message: "Too many transactions",
+        count: 9,
+      })
+    ).resolves.toBeUndefined();
   });
 });
